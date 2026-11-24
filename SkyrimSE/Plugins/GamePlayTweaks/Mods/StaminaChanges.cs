@@ -463,7 +463,7 @@ namespace GamePlayTweaks.Mods
                     return;
 
                 modes m = modes.none;
-                if (plr.IsInCombat)
+                if (Tools.ActorState.IsInCombat(plr))
                     m |= modes.combat;
                 if (plr.IsSneaking)
                     m |= modes.sneak;
@@ -658,9 +658,11 @@ namespace GamePlayTweaks.Mods
 
             if (this.IsStaminaEnabled && settings.jumpStuffEnabled.Value && (settings.jumpBlock.Value || settings.jumpStamina.Value > 0.0))
             {
+                bool modern = NetScriptFramework.Main.Game.GameVersion[1] >= 7;
                 Memory.WriteHook(new HookParameters()
                 {
-                    Address = NetScriptFramework.Main.GameInfo.GetAddressOf(36271, 0x96, 0, "E8"),
+                    // The 1.7 site calls the movement controller with the computed jump force.
+                    Address = NetScriptFramework.Main.GameInfo.GetAddressOf(36271, modern ? 0x1AA : 0x96, 0, "E8"),
                     IncludeLength = 5,
                     ReplaceLength = 5,
 

@@ -45,7 +45,7 @@ namespace GamePlayTweaks
         {
             get
             {
-                return 6;
+                return 7;
             }
         }
 

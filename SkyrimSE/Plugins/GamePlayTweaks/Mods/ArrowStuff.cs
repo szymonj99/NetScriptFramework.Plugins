@@ -71,6 +71,7 @@ namespace GamePlayTweaks.Mods
 
         internal override void Apply()
         {
+            bool modern = NetScriptFramework.Main.Game.GameVersion[1] >= 7;
             this.NiNode_ctor = NetScriptFramework.Main.GameInfo.GetAddressOf(68936);
             _cachedOffsets = new int[256];
 
@@ -94,15 +95,16 @@ namespace GamePlayTweaks.Mods
             
             Memory.WriteHook(new HookParameters()
             {
-                Address = NetScriptFramework.Main.GameInfo.GetAddressOf(vid, 0x5CF2 - baseOffset, 0, "0F B6 D9 0F BE C2"),
-                IncludeLength = 6,
-                ReplaceLength = 6,
+                Address = NetScriptFramework.Main.GameInfo.GetAddressOf(vid, modern ? 0x8E6 : 0x5CF2 - baseOffset, 0,
+                    modern ? "89 74 24 58 48 89 B5 E8 00 00 00" : "0F B6 D9 0F BE C2"),
+                IncludeLength = modern ? 11 : 6,
+                ReplaceLength = modern ? 11 : 6,
                 Before = ctx =>
                 {
                     TESObjectWEAP weap = null;
                     Actor actor = null;
 
-                    int count = ctx.CX.ToUInt8();
+                    int count = (modern ? ctx.BX : ctx.CX).ToUInt8();
                     try
                     {
                         weap = MemoryObject.FromAddress<TESObjectWEAP>(ctx.R12);
@@ -113,7 +115,7 @@ namespace GamePlayTweaks.Mods
                     }
                     try
                     {
-                        actor = MemoryObject.FromAddress<Actor>(ctx.R15);
+                        actor = MemoryObject.FromAddress<Actor>(modern ? ctx.R13 : ctx.R15);
                     }
                     catch
                     {
@@ -127,13 +129,18 @@ namespace GamePlayTweaks.Mods
                         now = 255;
 
                     if (now != count)
-                        ctx.CX = new IntPtr(now);
+                    {
+                        if (modern)
+                            ctx.BX = new IntPtr(now);
+                        else
+                            ctx.CX = new IntPtr(now);
+                    }
                 },
             });
 
             Memory.WriteHook(new HookParameters()
             {
-                Address = NetScriptFramework.Main.GameInfo.GetAddressOf(vid, 0x603D - baseOffset, 0, "E8"),
+                Address = NetScriptFramework.Main.GameInfo.GetAddressOf(vid, modern ? 0xC51 : 0x603D - baseOffset, 0, "E8"),
                 IncludeLength = 5,
                 ReplaceLength = 5,
                 After = ctx =>
@@ -152,7 +159,7 @@ namespace GamePlayTweaks.Mods
                     }
                     try
                     {
-                        actor = MemoryObject.FromAddress<Actor>(ctx.R15);
+                        actor = MemoryObject.FromAddress<Actor>(modern ? ctx.R13 : ctx.R15);
                     }
                     catch
                     {
@@ -172,7 +179,7 @@ namespace GamePlayTweaks.Mods
 
             Memory.WriteHook(new HookParameters()
             {
-                Address = NetScriptFramework.Main.GameInfo.GetAddressOf(42928, 0xB91B - 0xB360, 0, "E8"),
+                Address = NetScriptFramework.Main.GameInfo.GetAddressOf(42928, modern ? 0x58E : 0xB91B - 0xB360, 0, "E8"),
                 IncludeLength = 5,
                 ReplaceLength = 5,
                 After = ctx =>
@@ -202,14 +209,14 @@ namespace GamePlayTweaks.Mods
 
             Memory.WriteHook(new HookParameters()
             {
-                Address = NetScriptFramework.Main.GameInfo.GetAddressOf(vid, 0x621C - baseOffset, 0, "F3 0F 10 44 24 48"),
+                Address = NetScriptFramework.Main.GameInfo.GetAddressOf(vid, modern ? 0xDE3 : 0x621C - baseOffset, 0, "F3 0F 10 44 24 48"),
                 IncludeLength = 0, //0x3D - 0x1C,
                 ReplaceLength = 0x3D - 0x1C,
                 Before = ctx =>
                 {
-                    var pos = MemoryObject.FromAddress<NiPoint3>(ctx.BP + 0x68);
+                    var pos = MemoryObject.FromAddress<NiPoint3>(ctx.BP + (modern ? 0x38 : 0x68));
 
-                    int index = ctx.SI.ToUInt8();
+                    int index = modern ? Memory.ReadUInt8(ctx.SP + 0x46) : ctx.SI.ToUInt8();
                     if(index <= 1)
                     {
                         pos.X = Memory.ReadFloat(ctx.SP + 0x48);
@@ -219,7 +226,7 @@ namespace GamePlayTweaks.Mods
                     }
 
                     var plr = PlayerCharacter.Instance;
-                    bool isPlayer = plr != null && plr.Cast<PlayerCharacter>() == ctx.R15;
+                    bool isPlayer = plr != null && plr.Cast<PlayerCharacter>() == (modern ? ctx.R13 : ctx.R15);
                     if (isPlayer)
                         _projTrack = index;
                     else

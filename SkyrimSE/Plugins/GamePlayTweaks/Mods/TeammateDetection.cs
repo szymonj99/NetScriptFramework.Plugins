@@ -89,7 +89,7 @@ namespace GamePlayTweaks.Mods
 
                         if (settings.TeammateUndetectableNoCombat.Value)
                         {
-                            if (target.IsInCombat || plr.IsInCombat)
+                            if (Tools.ActorState.IsInCombat(target) || Tools.ActorState.IsInCombat(plr))
                                 return;
                         }
 
@@ -122,13 +122,13 @@ namespace GamePlayTweaks.Mods
                     }
                     else if(srcTeammate && !tgTeammate)
                     {
-                        if(settings.TeammateRequiresWeaponOut.Value && !source.IsInCombat && !source.IsWeaponDrawn && !source.IsDoingFavor)
+                        if(settings.TeammateRequiresWeaponOut.Value && !Tools.ActorState.IsInCombat(source) && !source.IsWeaponDrawn && !source.IsDoingFavor)
                         {
                             e.ResultValue = -1000;
                             return;
                         }
 
-                        if(settings.TeammateRequiresNotSneaking.Value && !source.IsInCombat && source.IsSneaking && !source.IsDoingFavor)
+                        if(settings.TeammateRequiresNotSneaking.Value && !Tools.ActorState.IsInCombat(source) && source.IsSneaking && !source.IsDoingFavor)
                         {
                             e.ResultValue = -1000;
                             return;

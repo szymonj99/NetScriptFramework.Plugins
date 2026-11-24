@@ -19,56 +19,87 @@ namespace GamePlayTweaks.Tools
             if(!Installed)
             {
                 Installed = true;
-                addr_ShowHudMessage = NetScriptFramework.Main.GameInfo.GetAddressOf(52050);
-                var addr = NetScriptFramework.Main.GameInfo.GetAddressOf(36976, 0, 0, "40 55 53 56 57");
-                if (!NetScriptFramework.Memory.VerifyBytes(addr + (0xC4D6 - 0xBBD0), "C3"))
-                    throw new ArgumentException("Unable to verify bytes for equip hook!");
-
-                NetScriptFramework.Memory.WriteHook(new NetScriptFramework.HookParameters()
+                bool modern = NetScriptFramework.Main.Game.GameVersion[1] >= 7;
+                if (modern)
                 {
-                    Address = addr,
-                    IncludeLength = 5,
-                    ReplaceLength = 5,
-                    Before = ctx =>
+                    Events.OnPreEquipItem.Register(e =>
                     {
                         try
                         {
-                            var actor = NetScriptFramework.MemoryObject.FromAddress<Actor>(ctx.CX);
-                            var obj = NetScriptFramework.MemoryObject.FromAddress<TESForm>(ctx.DX);
-
-                            if(actor != null && obj != null)
+                            if (e.Who == null || e.Item == null)
+                                return;
+                            foreach (var f in Funcs)
                             {
-                                foreach(var f in Funcs)
+                                string error = f(e.Who, e.Item);
+                                if (error != null)
                                 {
-                                    string error = f(actor, obj);
-                                    if(error != null)
-                                    {
-                                        // BBD5
-                                        // C4D6
-                                        ctx.Skip();
-                                        ctx.IP = ctx.IP + (0xC4D6 - 0xBBD5);
-
-                                        if(error.Length != 0)
-                                        {
-                                            byte[] buf = Encoding.UTF8.GetBytes(error);
-                                            using (var alloc = NetScriptFramework.Memory.Allocate(buf.Length + 0x10))
-                                            {
-                                                NetScriptFramework.Memory.WriteBytes(alloc.Address, buf);
-                                                NetScriptFramework.Memory.WriteUInt8(alloc.Address + buf.Length, 0);
-
-                                                NetScriptFramework.Memory.InvokeCdecl(addr_ShowHudMessage, alloc.Address, 0, 1);
-                                            }
-                                        }
-                                    }
+                                    e.Skip = true;
+                                    e.Message = error;
+                                    break;
                                 }
                             }
                         }
                         catch
                         {
-
                         }
-                    },
-                });
+                    });
+                    Funcs.Add(func);
+                    return;
+                }
+
+                if (!modern)
+                {
+                    addr_ShowHudMessage = NetScriptFramework.Main.GameInfo.GetAddressOf(52050);
+                    var addr = NetScriptFramework.Main.GameInfo.GetAddressOf(36976, 0, 0, "40 55 53 56 57");
+                    if (!NetScriptFramework.Memory.VerifyBytes(addr + (0xC4D6 - 0xBBD0), "C3"))
+                        throw new ArgumentException("Unable to verify bytes for equip hook!");
+
+                    NetScriptFramework.Memory.WriteHook(new NetScriptFramework.HookParameters()
+                    {
+                        Address = addr,
+                        IncludeLength = 5,
+                        ReplaceLength = 5,
+                        Before = ctx =>
+                        {
+                            try
+                            {
+                                var actor = NetScriptFramework.MemoryObject.FromAddress<Actor>(ctx.CX);
+                                var obj = NetScriptFramework.MemoryObject.FromAddress<TESForm>(ctx.DX);
+
+                                if(actor != null && obj != null)
+                                {
+                                    foreach(var f in Funcs)
+                                    {
+                                        string error = f(actor, obj);
+                                        if(error != null)
+                                        {
+                                            // BBD5
+                                            // C4D6
+                                            ctx.Skip();
+                                            ctx.IP = ctx.IP + (0xC4D6 - 0xBBD5);
+
+                                            if(error.Length != 0)
+                                            {
+                                                byte[] buf = Encoding.UTF8.GetBytes(error);
+                                                using (var alloc = NetScriptFramework.Memory.Allocate(buf.Length + 0x10))
+                                                {
+                                                    NetScriptFramework.Memory.WriteBytes(alloc.Address, buf);
+                                                    NetScriptFramework.Memory.WriteUInt8(alloc.Address + buf.Length, 0);
+
+                                                    NetScriptFramework.Memory.InvokeCdecl(addr_ShowHudMessage, alloc.Address, 0, 1);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            catch
+                            {
+
+                            }
+                        },
+                    });
+                }
             }
 
             Funcs.Add(func);

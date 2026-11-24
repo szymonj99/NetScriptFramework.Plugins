@@ -25,6 +25,7 @@ namespace GamePlayTweaks.Mods
 
         internal override void Apply()
         {
+            bool modern = NetScriptFramework.Main.Game.GameVersion[1] >= 7;
             int onLevelup = (int)(this.IntParameters["DisableOnLevelup"] & 7);
             int onRest = (int)(this.IntParameters["DisableOnRest"] & 7);
 
@@ -33,11 +34,11 @@ namespace GamePlayTweaks.Mods
                 int mask = onLevelup;
                 ulong vid = 40560; // 1406E6930
                 if ((mask & 1) != 0)
-                    Memory.WriteNop(Main.GameInfo.GetAddressOf(vid, 0x11B, 0, "E8"), 5);
+                    Memory.WriteNop(Main.GameInfo.GetAddressOf(vid, modern ? 0x1B8 : 0x11B, 0, "E8"), 5);
                 if ((mask & 2) != 0)
-                    Memory.WriteNop(Main.GameInfo.GetAddressOf(vid, 0x146, 0, "E8"), 5);
+                    Memory.WriteNop(Main.GameInfo.GetAddressOf(vid, modern ? 0x1DF : 0x146, 0, "E8"), 5);
                 if ((mask & 4) != 0)
-                    Memory.WriteNop(Main.GameInfo.GetAddressOf(vid, 0x171, 0, "E8"), 5);
+                    Memory.WriteNop(Main.GameInfo.GetAddressOf(vid, modern ? 0x206 : 0x171, 0, "E8"), 5);
             }
 
             if(onRest != 0)

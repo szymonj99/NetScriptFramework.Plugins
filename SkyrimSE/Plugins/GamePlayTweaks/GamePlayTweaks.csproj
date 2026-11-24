@@ -66,6 +66,7 @@
     <Compile Include="Mods\UnreadBooksGlow.cs" />
     <Compile Include="Plugin.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="Tools\ActorState.cs" />
     <Compile Include="Tools\BlockEquipHook.cs" />
     <Compile Include="Tools\BookTracker.cs" />
     <Compile Include="Tools\SpellCostHook.cs" />

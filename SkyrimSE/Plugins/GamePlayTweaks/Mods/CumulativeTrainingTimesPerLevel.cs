@@ -51,13 +51,15 @@ namespace GamePlayTweaks.Mods
 
         internal override void Apply()
         {
+            bool modern = NetScriptFramework.Main.Game.GameVersion[1] >= 7;
             this.OverwriteTimes = (int)settings.OverwriteTimesPerLevel.Value;
             if (this.OverwriteTimes < 0)
                 this.GameSettingPtr = NetScriptFramework.Main.GameInfo.GetAddressOf(505390, 8);
 
             Memory.WriteHook(new HookParameters()
             {
-                Address = NetScriptFramework.Main.GameInfo.GetAddressOf(51793, 0x34, 0, "8B 15"),
+                Address = NetScriptFramework.Main.GameInfo.GetAddressOf(51793, modern ? 0x3E : 0x34, 0,
+                    modern ? "8B 91 40 09 00 00" : "8B 15"),
                 IncludeLength = 0,
                 ReplaceLength = 6,
                 Before = ctx =>
@@ -78,7 +80,12 @@ namespace GamePlayTweaks.Mods
             });
 
             // Prevent game from resetting trained times.
-            Memory.WriteNop(NetScriptFramework.Main.GameInfo.GetAddressOf(40560, 0x17D, 0, "C7 80 30 09 00 00 00 00 00 00"), 10);
+            if (modern)
+                Memory.WriteNop(NetScriptFramework.Main.GameInfo.GetAddressOf(40560, 0x212, 0, "44 89 B8 40 09 00 00"), 7);
+            if (!modern)
+            {
+                Memory.WriteNop(NetScriptFramework.Main.GameInfo.GetAddressOf(40560, 0x17D, 0, "C7 80 30 09 00 00 00 00 00 00"), 10);
+            }
         }
     }
 }

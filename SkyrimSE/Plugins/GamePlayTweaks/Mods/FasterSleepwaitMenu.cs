@@ -28,9 +28,10 @@ namespace GamePlayTweaks.Mods
 
         internal override void Apply()
         {
+            bool modern = NetScriptFramework.Main.Game.GameVersion[1] >= 7;
             NetScriptFramework.Memory.WriteHook(new NetScriptFramework.HookParameters()
             {
-                Address = NetScriptFramework.Main.GameInfo.GetAddressOf(51614, 0xC7E - 0xAB0, 0, "0F 2F 05 ?? ?? ?? ?? 0F 82 90 01 00 00"),
+                Address = NetScriptFramework.Main.GameInfo.GetAddressOf(51614, modern ? 0x1D0 : 0xC7E - 0xAB0, 0, "0F 2F 05 ?? ?? ?? ?? 0F 82 90 01 00 00"),
                 IncludeLength = 0,
                 ReplaceLength = 13,
                 Before = ctx =>

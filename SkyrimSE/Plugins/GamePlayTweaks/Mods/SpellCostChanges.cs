@@ -74,7 +74,7 @@ namespace GamePlayTweaks.Mods
                 }
             }
             
-            if (settings.CombatMultiplier.Value != 1.0 && caster.IsInCombat)
+            if (settings.CombatMultiplier.Value != 1.0 && Tools.ActorState.IsInCombat(caster))
                 cost *= settings.CombatMultiplier.Value;
 
             if(settings.RunMultiplier.Value != 1.0 || settings.WalkMultiplier.Value != 1.0 || settings.IdleMultiplier.Value != 1.0)

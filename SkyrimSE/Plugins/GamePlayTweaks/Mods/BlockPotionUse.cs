@@ -147,7 +147,7 @@ namespace GamePlayTweaks.Mods
                             MagicItem itm = null;
                             if ((potion.Data.Flags & AlchemyItem.AlchemyItemFlags.FoodItem) != AlchemyItem.AlchemyItemFlags.None)
                             {
-                                if (settings.blockFoodInCombat.Value && actor.IsInCombat)
+                                if (settings.blockFoodInCombat.Value && Tools.ActorState.IsInCombat(actor))
                                     return settings.blockFoodInCombatMsg.Value ?? "";
 
                                 if (mekw_food != null && mekw_food.Any(q => actor.HasMagicEffectWithKeywordText(q, ref itm)))
@@ -155,7 +155,7 @@ namespace GamePlayTweaks.Mods
                             }
                             else if((potion.Data.Flags & AlchemyItem.AlchemyItemFlags.Poison) != AlchemyItem.AlchemyItemFlags.None)
                             {
-                                if(settings.blockPoisonInCombat.Value && actor.IsInCombat)
+                                if(settings.blockPoisonInCombat.Value && Tools.ActorState.IsInCombat(actor))
                                     return settings.blockPoisonInCombatMsg.Value ?? "";
 
                                 if (mekw_poison != null && mekw_poison.Any(q => actor.HasMagicEffectWithKeywordText(q, ref itm)))
@@ -163,7 +163,7 @@ namespace GamePlayTweaks.Mods
                             }
                             else
                             {
-                                if (settings.blockPotionInCombat.Value && actor.IsInCombat)
+                                if (settings.blockPotionInCombat.Value && Tools.ActorState.IsInCombat(actor))
                                     return settings.blockPotionInCombatMsg.Value ?? "";
 
                                 if (mekw_potion != null && mekw_potion.Any(q => actor.HasMagicEffectWithKeywordText(q, ref itm)))
@@ -224,7 +224,8 @@ namespace GamePlayTweaks.Mods
                 },
             });
 
-            addr = NetScriptFramework.Main.GameInfo.GetAddressOf(39407, 0x15F - 0x20, 0, "FF 90 B0 02 00 00");
+            bool modern = NetScriptFramework.Main.Game.GameVersion[1] >= 7;
+            addr = NetScriptFramework.Main.GameInfo.GetAddressOf(39407, modern ? 0x129 : 0x15F - 0x20, 0, "FF 90 B0 02 00 00");
             NetScriptFramework.Memory.WriteHook(new NetScriptFramework.HookParameters()
             {
                 Address = addr,

@@ -38,9 +38,10 @@ namespace GamePlayTweaks.Tools
             hooks = new List<Action<spell_cost_param>>();
             hooks.Add(func);
 
+            bool modern = NetScriptFramework.Main.Game.GameVersion[1] >= 7;
             NetScriptFramework.Memory.WriteHook(new NetScriptFramework.HookParameters()
             {
-                Address = NetScriptFramework.Main.GameInfo.GetAddressOf(11213, 0xD00 - 0xC20, 0, "F3 0F 10 44 24 40"),
+                Address = NetScriptFramework.Main.GameInfo.GetAddressOf(11213, modern ? 0xDD : 0xD00 - 0xC20, 0, "F3 0F 10 44 24 40"),
                 IncludeLength = 6,
                 ReplaceLength = 6,
                 After = ctx =>
