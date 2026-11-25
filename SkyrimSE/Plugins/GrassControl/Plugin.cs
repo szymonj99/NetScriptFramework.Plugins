@@ -38,7 +38,7 @@ namespace GrassControl
         {
             get
             {
-                return 5;
+                return 6;
             }
         }
 
@@ -92,6 +92,15 @@ namespace GrassControl
                 CollisionLayers.StairHelper,
             }.Select(q => ((int)q).ToString()));
             this.Settings.Load();
+
+            // Only the grass type limit is ported for this exact game build.
+            var gameVersion = NetScriptFramework.Main.Game.GameVersion;
+            if (gameVersion.Count == 4 && gameVersion[0] == 1 && gameVersion[1] == 7 &&
+                gameVersion[2] == 104 && gameVersion[3] == 0)
+            {
+                this.Initialize_1_7_104();
+                return;
+            }
             
             if (this.Settings.UseGrassCache && new System.IO.FileInfo(GidFileGenerationTask.ProgressFilePath).Exists)
             {
@@ -515,6 +524,35 @@ namespace GrassControl
                     }, 0, 1);
                 }
             }
+        }
+
+        private int didLogGrassTypeLimit;
+
+        private void Initialize_1_7_104()
+        {
+            if (NetScriptFramework.Main.Log != null)
+                NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: only EnsureMaxGrassTypesPerTextureSetting is enabled; other features are not yet ported.");
+            if (this.Settings.EnsureMaxGrassTypesPerTextureSetting <= 0)
+                return;
+
+            addr_MaxGrassPerTexture = NetScriptFramework.Main.GameInfo.GetAddressOf(501615);
+            // GatherGrassParams: mov edi, dword ptr [iMaxGrassTypesPerTexure:Grass].
+            // EDI is copied to the stack and used as the grass-type loop limit.
+            var site = NetScriptFramework.Main.GameInfo.GetAddressOf(18342, 0x68, 0, "8B 3D 0A BD DC 01");
+            Memory.WriteHook(new HookParameters()
+            {
+                Address = site,
+                IncludeLength = 0,
+                ReplaceLength = 6,
+                Before = ctx =>
+                {
+                    int original = Memory.ReadInt32(addr_MaxGrassPerTexture + 8);
+                    int limit = Math.Max(this.Settings.EnsureMaxGrassTypesPerTextureSetting, original);
+                    ctx.DI = new IntPtr(limit);
+                    if (System.Threading.Interlocked.Exchange(ref this.didLogGrassTypeLimit, 1) == 0 && NetScriptFramework.Main.Log != null)
+                        NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: grass types per texture limit " + original + " -> " + limit + ".");
+                }
+            });
         }
 
         private void warn_extend_without_cache()

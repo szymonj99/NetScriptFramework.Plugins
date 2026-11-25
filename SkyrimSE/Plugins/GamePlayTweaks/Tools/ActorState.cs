@@ -11,7 +11,7 @@ namespace GamePlayTweaks.Tools
             if (actor == null)
                 return false;
 
-            bool modern = Main.Game.GameVersion[1] >= 7;
+            bool modern = NetScriptFramework.Main.Game.GameVersion[1] >= 7;
             if (!modern)
             {
                 return actor.IsInCombat;
