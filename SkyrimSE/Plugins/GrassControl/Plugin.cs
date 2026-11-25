@@ -38,7 +38,7 @@ namespace GrassControl
         {
             get
             {
-                return 7;
+                return 8;
             }
         }
 
@@ -527,11 +527,13 @@ namespace GrassControl
         }
 
         private int didLogGrassTypeLimit;
+        private int didLogMinSizeConstructor;
+        private int didLogMinSizePatch;
 
         private void Initialize_1_7_104()
         {
             if (NetScriptFramework.Main.Log != null)
-                NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: only EnsureMaxGrassTypesPerTextureSetting and SuperDenseGrass are available; other features are not yet ported.");
+                NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: only EnsureMaxGrassTypesPerTextureSetting, SuperDenseGrass and OverwriteMinGrassSize are available; other features are not yet ported.");
             if (this.Settings.SuperDenseGrass)
             {
                 int mode = Math.Max(0, Math.Min(12, this.Settings.SuperDenseMode));
@@ -555,6 +557,9 @@ namespace GrassControl
                 }
             }
 
+            if (this.Settings.OverwriteMinGrassSize >= 0)
+                this.InitializeMinGrassSize_1_7_104();
+
             if (this.Settings.EnsureMaxGrassTypesPerTextureSetting <= 0)
                 return;
 
@@ -576,6 +581,48 @@ namespace GrassControl
                         NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: grass types per texture limit " + original + " -> " + limit + ".");
                 }
             });
+        }
+
+        private void InitializeMinGrassSize_1_7_104()
+        {
+            var managerAddress = NetScriptFramework.Main.GameInfo.GetAddressOf(514292);
+            if (Memory.ReadPointer(managerAddress) != IntPtr.Zero)
+            {
+                if (NetScriptFramework.Main.Log != null)
+                    NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: OverwriteMinGrassSize was skipped because the grass manager already exists.");
+                return;
+            }
+
+            // Validate both sites before writing either hook. Each replaces a
+            // movd and cvtdq2ps with the same full XMM result as a float.
+            var sizeCtorSite = NetScriptFramework.Main.GameInfo.GetAddressOf(15202, 0x2B8, 0, "66 0F 6E 05 80 29 E7 01 0F 5B C0");
+            var sizePatchSite = NetScriptFramework.Main.GameInfo.GetAddressOf(15212, 0xD4, 0, "66 0F 6E 0D 34 03 E7 01 0F 5B C9");
+            Memory.WriteHook(new HookParameters()
+            {
+                Address = sizeCtorSite,
+                IncludeLength = 0,
+                ReplaceLength = 11,
+                Before = ctx =>
+                {
+                    ctx.XMM0f = Math.Max(1, this.Settings.OverwriteMinGrassSize);
+                    if (System.Threading.Interlocked.Exchange(ref this.didLogMinSizeConstructor, 1) == 0 && NetScriptFramework.Main.Log != null)
+                        NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: minimum grass size constructor override " + Math.Max(1, this.Settings.OverwriteMinGrassSize) + ".");
+                }
+            });
+            Memory.WriteHook(new HookParameters()
+            {
+                Address = sizePatchSite,
+                IncludeLength = 0,
+                ReplaceLength = 11,
+                Before = ctx =>
+                {
+                    ctx.XMM1f = Math.Max(1, this.Settings.OverwriteMinGrassSize);
+                    if (System.Threading.Interlocked.Exchange(ref this.didLogMinSizePatch, 1) == 0 && NetScriptFramework.Main.Log != null)
+                        NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: minimum grass size patch override " + Math.Max(1, this.Settings.OverwriteMinGrassSize) + ".");
+                }
+            });
+            if (NetScriptFramework.Main.Log != null)
+                NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: OverwriteMinGrassSize hooks installed.");
         }
 
         private void warn_extend_without_cache()
