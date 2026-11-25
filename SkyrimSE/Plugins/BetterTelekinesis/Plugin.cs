@@ -31,7 +31,7 @@ namespace BetterTelekinesis
         {
             get
             {
-                return 3;
+                return 4;
             }
         }
 
@@ -58,7 +58,6 @@ namespace BetterTelekinesis
         private static IntPtr addr_TeleDamBase;
         private static IntPtr addr_TeleDamMult;
         private static IntPtr addr_ApplyPerk;
-        private static IntPtr addr_LastCanResult;
         private static IntPtr addr_CanBeTelekinesis;
         private static IntPtr addr_ClearGrabbed;
         private static IntPtr addr_IsDualCasting;
@@ -77,6 +76,16 @@ namespace BetterTelekinesis
         
         protected override bool Initialize(bool loadedAny)
         {
+            // Native hooks and object layouts for 1.7.104.0 are still being ported.
+            var version = NetScriptFramework.Main.Game.GameVersion;
+            if (version.Count == 4 && version[0] == 1 && version[1] == 7 &&
+                version[2] == 104 && version[3] == 0)
+            {
+                NetScriptFramework.Main.WriteDebugMessage(
+                    "Better Telekinesis is disabled on Skyrim SE 1.7.104.0: the port is incomplete.");
+                return true;
+            }
+
             SettingsInstance = new Settings();
             SettingsInstance.Load();
 
@@ -85,7 +94,6 @@ namespace BetterTelekinesis
             addr_TeleDamBase = gi(506190, 8);
             addr_TeleDamMult = gi(506186, 8);
             addr_ApplyPerk = gi(23073);
-            addr_LastCanResult = gi(516696);
             addr_CanBeTelekinesis = gi(33822);
             addr_ClearGrabbed = gi(39480);
             addr_IsDualCasting = gi(37815);
