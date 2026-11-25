@@ -38,7 +38,7 @@ namespace GrassControl
         {
             get
             {
-                return 6;
+                return 7;
             }
         }
 
@@ -531,7 +531,30 @@ namespace GrassControl
         private void Initialize_1_7_104()
         {
             if (NetScriptFramework.Main.Log != null)
-                NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: only EnsureMaxGrassTypesPerTextureSetting is enabled; other features are not yet ported.");
+                NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: only EnsureMaxGrassTypesPerTextureSetting and SuperDenseGrass are available; other features are not yet ported.");
+            if (this.Settings.SuperDenseGrass)
+            {
+                int mode = Math.Max(0, Math.Min(12, this.Settings.SuperDenseMode));
+                if (mode != 7)
+                {
+                    // This changes a constructor instruction, so it must run before
+                    // the manager has been initialized.
+                    var manager = NetScriptFramework.Main.GameInfo.GetAddressOf(514292);
+                    if (Memory.ReadPointer(manager) != IntPtr.Zero)
+                    {
+                        if (NetScriptFramework.Main.Log != null)
+                            NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: SuperDenseGrass was skipped because the grass manager already exists.");
+                    }
+                    else
+                    {
+                        var denseSite = NetScriptFramework.Main.GameInfo.GetAddressOf(15202, 0x258, 0, "C1 E1 07 89 4E 78");
+                        Memory.WriteUInt8(denseSite + 2, (byte)mode, true);
+                        if (NetScriptFramework.Main.Log != null)
+                            NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: SuperDenseGrass constructor patch installed with mode " + mode + ".");
+                    }
+                }
+            }
+
             if (this.Settings.EnsureMaxGrassTypesPerTextureSetting <= 0)
                 return;
 
