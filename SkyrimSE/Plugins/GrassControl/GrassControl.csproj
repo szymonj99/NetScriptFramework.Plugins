@@ -51,6 +51,7 @@
     <Compile Include="GidFileCache.cs" />
     <Compile Include="Plugin.cs" />
     <Compile Include="Profiler.cs" />
+    <Compile Include="PregenerationTaskTracker.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Settings.cs" />
   </ItemGroup>

@@ -11,12 +11,13 @@ namespace GrassControl
     // not actually cached anything here at the moment
     internal sealed class RaycastHelper
     {
-        internal RaycastHelper(int version, float rayHeight, float rayDepth, string layers, CachedFormList ignored)
+        internal RaycastHelper(int version, float rayHeight, float rayDepth, string layers, CachedFormList ignored, IntPtr findCollidableRef = default(IntPtr))
         {
             this.Version = version;
             this.RayHeight = rayHeight;
             this.RayDepth = rayDepth;
             this.Ignore = ignored;
+            this.FindCollidableRef = findCollidableRef;
             
             var spl = (layers ?? "").Split(new[] { ' ', ',', '\t', '+' }, StringSplitOptions.RemoveEmptyEntries);
             ulong mask = 0;
@@ -38,6 +39,10 @@ namespace GrassControl
         internal readonly ulong RaycastMask;
 
         internal readonly CachedFormList Ignore;
+
+        private readonly IntPtr FindCollidableRef;
+
+        private int didLogIgnoredForm;
         
         internal bool CanPlaceGrass(TESObjectCELL cell, TESObjectLAND land, float x, float y, float z)
         {
@@ -77,6 +82,16 @@ namespace GrassControl
             bool result = false;
             try
             {
+                if (this.FindCollidableRef != IntPtr.Zero)
+                {
+                    var reference = MemoryObject.FromAddress<TESObjectREFR>(Memory.InvokeCdecl(this.FindCollidableRef, r.HavokObject));
+                    var baseForm = reference == null ? null : reference.BaseForm;
+                    result = baseForm != null && this.Ignore.Contains(baseForm.FormId);
+                    if (result && System.Threading.Interlocked.Exchange(ref this.didLogIgnoredForm, 1) == 0 && NetScriptFramework.Main.Log != null)
+                        NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: raycast ignored a configured base form (" + baseForm.FormId.ToString("X8") + ").");
+                    return result;
+                }
+
                 var o = r.Object;
                 int tries = 0;
                 while(o != null && tries++ < 10)

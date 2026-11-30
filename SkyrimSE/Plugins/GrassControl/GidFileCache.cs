@@ -9,6 +9,96 @@ namespace GrassControl
 {
     internal static class GidFileCache
     {
+        // Normal-distance cache support for the pinned 1.7.104.0 executable.
+        // Extended distance and pregeneration remain separate.
+        internal static bool FixFileFormat_1_7_104()
+        {
+            var manager = Main.GameInfo.GetAddressOf(514292);
+            if (Memory.ReadPointer(manager) != IntPtr.Zero)
+            {
+                if (Main.Log != null)
+                    Main.Log.AppendLine("GrassControl 1.7.104.0: UseGrassCache skipped because the grass manager already exists.");
+                return false;
+            }
+
+            // Validate every instruction and continuation before writing any hooks.
+            var saveGroup = Main.GameInfo.GetAddressOf(74601, 0xB0, 0, "49 8D 48 08 41 B8 24 00 00 00 48 8D 55 D0 E8 CD 0C 00 00");
+            var writeStream = Main.GameInfo.GetAddressOf(74621);
+            var saveName = Main.GameInfo.GetAddressOf(15204, 0x653, 0, "4C 8D 05 A6 83 5F 01");
+            var loadName = Main.GameInfo.GetAddressOf(15206, 0xC4, 0, "4C 8D 05 D5 74 5F 01");
+            var loadOpened = Main.GameInfo.GetAddressOf(15206, 0xF6, 0, "C6 85 70 02 00 00 01");
+            var enableRead = Main.GameInfo.GetAddressOf(15204, 0x9A, 0, "44 38 3D DF 26 E7 01 74 1A");
+            var enableWrite = Main.GameInfo.GetAddressOf(15202, 0x351, 0, "0F B6 05 48 29 E7 01");
+            var consoleSkip = Main.GameInfo.GetAddressOf(15204, 0x8C2, 0, "45 33 FF F6 46 40 01");
+            var consoleDone = Main.GameInfo.GetAddressOf(15204, 0xB84, 0, "45 33 FF 48 8B 7D 98");
+
+            try
+            {
+                System.IO.Directory.CreateDirectory("data/grass");
+            }
+            catch (Exception ex)
+            {
+                if (Main.Log != null)
+                    Main.Log.AppendLine("GrassControl 1.7.104.0: UseGrassCache skipped; could not create data/grass: " + ex.Message);
+                return false;
+            }
+            CustomGrassFileName = AllocateString("Grass\\\\%sx%04dy%04d.cgid");
+
+            // At entry RCX is the group, R8 the stream, RBP-0x30 the 36-byte header.
+            // The group's +0x40 wrapper holds the CPU copy at +8 and byte count at +0x10.
+            Memory.WriteHook(new HookParameters()
+            {
+                Address = saveGroup, IncludeLength = 0, ReplaceLength = 19,
+                Before = ctx =>
+                {
+                    var buffer = Memory.ReadPointer(ctx.CX + 0x40);
+                    var data = Memory.ReadPointer(buffer + 8);
+                    int length = Memory.ReadInt32(buffer + 0x10);
+                    Memory.InvokeCdecl(writeStream, ctx.R8 + 8, ctx.BP - 0x30, 0x24);
+                    Memory.InvokeCdecl(writeStream, ctx.R8 + 8, data, length);
+                    if (System.Threading.Interlocked.Exchange(ref didLogCacheWrite, 1) == 0 && Main.Log != null)
+                        Main.Log.AppendLine("GrassControl 1.7.104.0: cache group write callback reached.");
+                }
+            });
+            Memory.WriteHook(new HookParameters()
+            {
+                Address = saveName, IncludeLength = 0, ReplaceLength = 7,
+                Before = ctx => ctx.R8 = CustomGrassFileName
+            });
+            Memory.WriteHook(new HookParameters()
+            {
+                Address = loadName, IncludeLength = 0, ReplaceLength = 7,
+                Before = ctx => ctx.R8 = CustomGrassFileName
+            });
+            Memory.WriteHook(new HookParameters()
+            {
+                Address = loadOpened, IncludeLength = 7, ReplaceLength = 7,
+                Before = ctx =>
+                {
+                    if (System.Threading.Interlocked.Exchange(ref didLogCacheOpen, 1) == 0 && Main.Log != null)
+                        Main.Log.AppendLine("GrassControl 1.7.104.0: cache file opened for reading.");
+                }
+            });
+            Memory.WriteHook(new HookParameters()
+            {
+                Address = enableWrite, IncludeLength = 0, ReplaceLength = 7,
+                Before = ctx => ctx.AX = new IntPtr(1)
+            });
+            Memory.WriteHook(new HookParameters()
+            {
+                Address = consoleSkip, IncludeLength = 0, ReplaceLength = 7,
+                Before = ctx => ctx.IP = consoleDone
+            });
+            // The cache lookup falls through to normal generation when no file is found.
+            Memory.WriteNop(enableRead, 9);
+            if (Main.Log != null)
+                Main.Log.AppendLine("GrassControl 1.7.104.0: UseGrassCache hooks installed for normal-distance grass.");
+            return true;
+        }
+
+        private static int didLogCacheWrite;
+        private static int didLogCacheOpen;
+
         internal static void FixFileFormat()
         {
             try
@@ -361,6 +451,32 @@ namespace GrassControl
             });
         }
 
+        // The caller must keep the native task alive for the entire call.
+        // This helper is for the exact pinned 1.7 build only; the shared
+        // TESObjectCELL.WorldSpace getter still uses the older field offset.
+        internal static bool TryGetTaskCellIdentity_1_7_104(IntPtr task, out string worldName, out int x, out int y)
+        {
+            worldName = null;
+            x = 0;
+            y = 0;
+            var version = NetScriptFramework.Main.Game.GameVersion;
+            if (version.Count != 4 || version[0] != 1 || version[1] != 7 || version[2] != 104 || version[3] != 0 || task == IntPtr.Zero)
+                return false;
+            var cell = MemoryObject.FromAddress<NetScriptFramework.SkyrimSE.TESObjectCELL>(Memory.ReadPointer(task + 0x38));
+            if (cell == null || cell.IsInterior)
+                return false;
+            var world = MemoryObject.FromAddress<NetScriptFramework.SkyrimSE.TESWorldSpace>(Memory.ReadPointer(cell.Address + 0x128));
+            if (world == null)
+                return false;
+            string name = world.EditorId;
+            if (string.IsNullOrEmpty(name))
+                return false;
+            worldName = name;
+            x = cell.CoordinateX;
+            y = cell.CoordinateY;
+            return true;
+        }
+
         internal static int DoneWS = 0;
         internal static int TotalWS = 0;
 
@@ -570,7 +686,11 @@ namespace GrassControl
             var skip = (GrassControlPlugin._settingsInstance.SkipPregenerateWorldSpaces ?? "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
             var skipSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var x in skip)
-                skipSet.Add(x);
+            {
+                string name = x.Trim();
+                if (name.Length != 0)
+                    skipSet.Add(name);
+            }
 
             var only = (GrassControlPlugin._settingsInstance.OnlyPregenerateWorldSpaces ?? "").Trim().Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
             var onlySet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -578,7 +698,7 @@ namespace GrassControl
             {
                 string sy = x.Trim();
                 if(sy.Length != 0)
-                    onlySet.Add(x);
+                    onlySet.Add(sy);
             }
 
             var all = NetScriptFramework.SkyrimSE.DataHandler.Instance.GetAllFormsByType(NetScriptFramework.SkyrimSE.FormTypes.WorldSpace);

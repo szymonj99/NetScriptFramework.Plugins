@@ -38,7 +38,7 @@ namespace GrassControl
         {
             get
             {
-                return 8;
+                return 18;
             }
         }
 
@@ -529,11 +529,27 @@ namespace GrassControl
         private int didLogGrassTypeLimit;
         private int didLogMinSizeConstructor;
         private int didLogMinSizePatch;
+        private int didLogRaycastEntry;
+        private int didLogRaycastRejected;
+        private int didLogExtendedReuse;
+        private int didLogExtendedCapacity;
+        private int didLogFadeDistance;
+        private int didLogFadeRange;
 
         private void Initialize_1_7_104()
         {
             if (NetScriptFramework.Main.Log != null)
-                NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: only EnsureMaxGrassTypesPerTextureSetting, SuperDenseGrass and OverwriteMinGrassSize are available; other features are not yet ported.");
+                NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: EnsureMaxGrassTypesPerTextureSetting, SuperDenseGrass, OverwriteMinGrassSize, RayCast, ExtendGrassCount, fade overrides, ProfilerReport and normal-distance caching are available; other features are not yet ported.");
+            // State explicitly which requested legacy options are unavailable;
+            // otherwise their settings can appear to have taken effect.
+            if (NetScriptFramework.Main.Log != null)
+            {
+                if (this.Settings.ExtendGrassDistance)
+                    NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: ExtendGrassDistance is not available and was skipped.");
+                if (this.Settings.UseGrassCache &&
+                    (System.IO.File.Exists("PrecacheGrass.txt") || System.IO.File.Exists("PrecacheGrass.txt.txt")))
+                    NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: pregeneration was not started; it is not yet available.");
+            }
             if (this.Settings.SuperDenseGrass)
             {
                 int mode = Math.Max(0, Math.Min(12, this.Settings.SuperDenseMode));
@@ -556,6 +572,27 @@ namespace GrassControl
                     }
                 }
             }
+
+            if (this.Settings.OverwriteGrassDistance >= 0.0f || this.Settings.OverwriteGrassFadeRange >= 0.0f)
+                this.InitializeFadeOverrides_1_7_104();
+
+            bool cacheReady = this.Settings.UseGrassCache && GidFileCache.FixFileFormat_1_7_104();
+            if (this.Settings.OnlyLoadFromCache)
+            {
+                if (cacheReady)
+                    this.InitializeLoadOnly_1_7_104();
+                else if (NetScriptFramework.Main.Log != null)
+                    NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: OnlyLoadFromCache skipped because UseGrassCache is not active.");
+            }
+
+            if (this.Settings.ProfilerReport)
+                this.InitializeProfiler_1_7_104();
+
+            if (this.Settings.ExtendGrassCount)
+                this.InitializeExtendedGrassCount_1_7_104();
+
+            if (this.Settings.RayCast)
+                this.InitializeRaycast_1_7_104();
 
             if (this.Settings.OverwriteMinGrassSize >= 0)
                 this.InitializeMinGrassSize_1_7_104();
@@ -581,6 +618,238 @@ namespace GrassControl
                         NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: grass types per texture limit " + original + " -> " + limit + ".");
                 }
             });
+        }
+
+        private void AddFadeHook_1_7_104(List<KeyValuePair<IntPtr, Action<CPURegisters>>> hooks,
+            IntPtr address, Action<CPURegisters> replace, bool distance)
+        {
+            hooks.Add(new KeyValuePair<IntPtr, Action<CPURegisters>>(address, ctx =>
+            {
+                replace(ctx);
+                bool first = distance
+                    ? System.Threading.Interlocked.Exchange(ref this.didLogFadeDistance, 1) == 0
+                    : System.Threading.Interlocked.Exchange(ref this.didLogFadeRange, 1) == 0;
+                if (first && NetScriptFramework.Main.Log != null)
+                    NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: " +
+                        (distance ? "grass distance" : "grass fade range") + " override callback reached.");
+            }));
+        }
+
+        private void InitializeFadeOverrides_1_7_104()
+        {
+            var managerAddress = NetScriptFramework.Main.GameInfo.GetAddressOf(514292);
+            if (Memory.ReadPointer(managerAddress) != IntPtr.Zero)
+            {
+                if (NetScriptFramework.Main.Log != null)
+                    NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: fade overrides skipped because the grass manager already exists.");
+                return;
+            }
+
+            float distance = this.Settings.OverwriteGrassDistance;
+            float range = this.Settings.OverwriteGrassFadeRange;
+            var sites = new List<KeyValuePair<IntPtr, Action<CPURegisters>>>();
+            if (distance >= 0.0f)
+            {
+                // Preflight every selected instruction before installing any hook.
+                AddFadeHook_1_7_104(sites, NetScriptFramework.Main.GameInfo.GetAddressOf(15202, 0x164, 0, "F3 0F 10 05 8C 2A E7 01"), ctx => ctx.XMM0f = distance, true);
+                AddFadeHook_1_7_104(sites, NetScriptFramework.Main.GameInfo.GetAddressOf(15202, 0x266, 0, "F3 0F 58 05 8A 29 E7 01"), ctx => ctx.XMM0f += distance, true);
+                AddFadeHook_1_7_104(sites, NetScriptFramework.Main.GameInfo.GetAddressOf(15202, 0x296, 0, "F3 0F 5D 15 5A 29 E7 01"), ctx => ctx.XMM2f = MinSseOperand(ctx.XMM2f, distance), true);
+                AddFadeHook_1_7_104(sites, NetScriptFramework.Main.GameInfo.GetAddressOf(15210, 0x1D, 0, "F3 0F 10 05 A3 07 E7 01"), ctx => ctx.XMM0f = distance, true);
+                AddFadeHook_1_7_104(sites, NetScriptFramework.Main.GameInfo.GetAddressOf(528751, 0, 0, "F3 0F 10 05 80 07 E7 01"), ctx => ctx.XMM0f = distance, true);
+                AddFadeHook_1_7_104(sites, NetScriptFramework.Main.GameInfo.GetAddressOf(528751, 0x3B, 0, "F3 0F 5D 15 45 07 E7 01"), ctx => ctx.XMM2f = MinSseOperand(ctx.XMM2f, distance), true);
+            }
+            if (range >= 0.0f)
+            {
+                AddFadeHook_1_7_104(sites, NetScriptFramework.Main.GameInfo.GetAddressOf(15202, 0x25E, 0, "F3 0F 10 05 AA 29 E7 01"), ctx => ctx.XMM0f = range, false);
+                AddFadeHook_1_7_104(sites, NetScriptFramework.Main.GameInfo.GetAddressOf(528751, 0x0B, 0, "F3 0F 58 05 8D 07 E7 01"), ctx => ctx.XMM0f += range, false);
+            }
+            foreach (var site in sites)
+                Memory.WriteHook(new HookParameters() { Address = site.Key, IncludeLength = 0, ReplaceLength = 8, Before = site.Value });
+            if (NetScriptFramework.Main.Log != null)
+                NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: fade overrides installed; distance=" + distance + ", range=" + range + ".");
+        }
+
+        // MINSS selects its second operand for equality or an unordered comparison.
+        private static float MinSseOperand(float current, float operand)
+        {
+            return float.IsNaN(current) || current >= operand ? operand : current;
+        }
+
+        private int didLogLoadOnly;
+
+        private void InitializeLoadOnly_1_7_104()
+        {
+            // The buffer/GID lookups have already completed. Regardless of
+            // their result, continue through the shared cell cleanup instead
+            // of entering the grass-generation block.
+            var branch = NetScriptFramework.Main.GameInfo.GetAddressOf(15204, 0xCA, 0,
+                "84 C0 0F 85 BF 0A 00 00");
+            var cleanup = NetScriptFramework.Main.GameInfo.GetAddressOf(15204, 0xB91, 0,
+                "48 8D 56 38 48 8D 4D 40");
+            Memory.WriteHook(new HookParameters()
+            {
+                Address = branch, IncludeLength = 0, ReplaceLength = 8,
+                Before = ctx =>
+                {
+                    if (System.Threading.Interlocked.Exchange(ref this.didLogLoadOnly, 1) == 0 && NetScriptFramework.Main.Log != null)
+                        NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: load-only branch reached; grass generation skipped.");
+                    ctx.IP = cleanup;
+                }
+            });
+            if (NetScriptFramework.Main.Log != null)
+                NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: OnlyLoadFromCache installed for normal-distance grass.");
+        }
+
+        private void InitializeProfiler_1_7_104()
+        {
+            // Preflight both the entry and the common normal-return epilogue.
+            var entry = NetScriptFramework.Main.GameInfo.GetAddressOf(15204, 0, 0, "48 8B C4 4C 89 40 18");
+            var exit = NetScriptFramework.Main.GameInfo.GetAddressOf(15204, 0xC1F, 0, "48 81 C4 F0 08 00 00 41 5F");
+            // Check the framework dependencies before modifying native code.
+            NetScriptFramework.Main.GameInfo.GetAddressOf(79937);
+            NetScriptFramework.Main.GameInfo.GetAddressOf(514178);
+            NetScriptFramework.Main.GameInfo.GetAddressOf(67819);
+            NetScriptFramework.Main.GameInfo.GetAddressOf(67822);
+            NetScriptFramework.Main.GameInfo.GetAddressOf(52050);
+            profiler = new Profiler();
+            Memory.WriteHook(new HookParameters()
+            {
+                Address = entry, IncludeLength = 7, ReplaceLength = 7,
+                Before = ctx => profiler.Begin()
+            });
+            Memory.WriteHook(new HookParameters()
+            {
+                Address = exit, IncludeLength = 7, ReplaceLength = 7,
+                Before = ctx => profiler.End()
+            });
+
+            // The old reporting function was inlined. Use the framework's
+            // main-loop event and report once on a closed-to-open transition.
+            bool consoleOpen = false;
+            bool firstPoll = true;
+            bool menuReady = false;
+            int lastPoll = 0;
+            Events.OnMainMenu.Register(e => menuReady = true, 0, 1);
+            Events.OnFrame.Register(e =>
+            {
+                if (!menuReady)
+                    return;
+                int now = Environment.TickCount;
+                if (!firstPoll && unchecked(now - lastPoll) < 250)
+                    return;
+                firstPoll = false;
+                lastPoll = now;
+                var manager = MenuManager.Instance;
+                bool open = manager != null && manager.IsMenuOpen("Console");
+                if (open && !consoleOpen)
+                    profiler.Report();
+                consoleOpen = open;
+            });
+            if (NetScriptFramework.Main.Log != null)
+                NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: profiler hooks installed; reports on console open.");
+        }
+
+        private void InitializeExtendedGrassCount_1_7_104()
+        {
+            // Validate all three paths before writing either patch. The
+            // lookup runs while the native grass-manager write lock is held.
+            var insertBranch = NetScriptFramework.Main.GameInfo.GetAddressOf(15220, 0x68, 0,
+                "0F 84 EA 00 00 00 48 8B 40 10 48 3B 43 10");
+            var lookupSite = NetScriptFramework.Main.GameInfo.GetAddressOf(15214, 0x129, 0,
+                "48 39 18 74 0A");
+            var reuseTarget = NetScriptFramework.Main.GameInfo.GetAddressOf(15214, 0x138, 0,
+                "48 8B 40 08 48 89 44 24 40 EB 69");
+
+            Memory.WriteHook(new HookParameters()
+            {
+                Address = lookupSite,
+                IncludeLength = 0,
+                ReplaceLength = 5,
+                Before = ctx =>
+                {
+                    if (Memory.ReadPointer(ctx.AX) != ctx.BX)
+                        return;
+                    var entry = Memory.ReadPointer(ctx.AX + 8);
+                    if (entry == IntPtr.Zero)
+                        return;
+                    var shape = Memory.ReadPointer(entry);
+                    if (shape == IntPtr.Zero)
+                        return;
+
+                    // Use unsigned 64-bit arithmetic so a corrupt/large count
+                    // cannot wrap into an apparently available shape.
+                    ulong usedUnits = (ulong)Memory.ReadUInt32(shape + 0x190) * Memory.ReadUInt32(shape + 0x194);
+                    if (usedUnits < 0x10000UL)
+                    {
+                        if (System.Threading.Interlocked.Exchange(ref this.didLogExtendedReuse, 1) == 0 && NetScriptFramework.Main.Log != null)
+                            NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: extended-count lookup reused a shape below its limit.");
+                        ctx.IP = reuseTarget;
+                    }
+                    else if (System.Threading.Interlocked.Exchange(ref this.didLogExtendedCapacity, 1) == 0 && NetScriptFramework.Main.Log != null)
+                        NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: extended-count lookup passed a full shape.");
+                }
+            });
+            Memory.WriteNop(insertBranch, 6);
+            if (NetScriptFramework.Main.Log != null)
+                NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: ExtendGrassCount patches installed.");
+        }
+
+        private void InitializeRaycast_1_7_104()
+        {
+            // FindCollidableRef retains the scene object while resolving its owner.
+            // Only resolve this dependency when the ignored-form option is used.
+            bool hasIgnoredForms = !string.IsNullOrWhiteSpace(this.Settings.RayCastIgnoreForms);
+            IntPtr findCollidableRef = hasIgnoredForms
+                ? NetScriptFramework.Main.GameInfo.GetAddressOf(25466, 0, 0, "40 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF")
+                : IntPtr.Zero;
+
+            // Validate the hook and the loop rejection target before installing.
+            var raycastSite = NetScriptFramework.Main.GameInfo.GetAddressOf(15212, 0x698, 0, "F3 0F 10 75 A0");
+            var rejectedSite = NetScriptFramework.Main.GameInfo.GetAddressOf(15212, 0x529, 0, "F3 44 0F 10 85 70 01 00 00 F3 0F 10 BD 68 01 00 00");
+            Events.OnMainMenu.Register(e =>
+            {
+                CachedFormList ignored = null;
+                if (hasIgnoredForms)
+                {
+                    ignored = CachedFormList.TryParse(this.Settings.RayCastIgnoreForms, "GrassControl", "RayCastIgnoreForms", true, false);
+                    if (ignored == null || ignored.All.Count == 0)
+                    {
+                        if (NetScriptFramework.Main.Log != null)
+                            NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: raycasting disabled because no ignored forms resolved.");
+                        return;
+                    }
+                    if (NetScriptFramework.Main.Log != null)
+                        NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: resolved " + ignored.All.Count + " raycast ignored base forms.");
+                }
+                this.Cache = new RaycastHelper(this.Version, this.Settings.RayCastHeight, this.Settings.RayCastDepth, this.Settings.RayCastCollisionLayers, ignored, findCollidableRef);
+            }, 0, 1);
+            Memory.WriteHook(new HookParameters()
+            {
+                Address = raycastSite,
+                IncludeLength = 5,
+                ReplaceLength = 5,
+                Before = ctx =>
+                {
+                    var land = MemoryObject.FromAddress<TESObjectLAND>(ctx.DI);
+                    var cache = this.Cache;
+                    if (System.Threading.Interlocked.Exchange(ref this.didLogRaycastEntry, 1) == 0 && NetScriptFramework.Main.Log != null)
+                        NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: raycast hook reached; land=" + (land != null) + ", ready=" + (cache != null) + ".");
+                    if (land == null || cache == null)
+                        return;
+
+                    float x = Memory.ReadFloat(ctx.SP + 0x68);
+                    float y = Memory.ReadFloat(ctx.SP + 0x6C);
+                    if (!cache.CanPlaceGrass(land.ParentCell, land, x, y, ctx.XMM7f))
+                    {
+                        if (System.Threading.Interlocked.Exchange(ref this.didLogRaycastRejected, 1) == 0 && NetScriptFramework.Main.Log != null)
+                            NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: raycast rejected a grass placement.");
+                        ctx.Skip();
+                        ctx.IP = rejectedSite;
+                    }
+                }
+            });
+            if (NetScriptFramework.Main.Log != null)
+                NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: RayCast hook installed.");
         }
 
         private void InitializeMinGrassSize_1_7_104()
