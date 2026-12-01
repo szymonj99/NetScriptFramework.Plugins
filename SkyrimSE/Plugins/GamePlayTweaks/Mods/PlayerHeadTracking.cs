@@ -536,6 +536,19 @@ namespace GamePlayTweaks.Mods
             if (s != states.enabled)
                 return;
 
+            // The camera-update event may not fire for the first-person camera
+            // in 1.7, so make the guard explicit here. Applying the third-person
+            // look-at in first person moves the head/camera under the terrain.
+            var cam = PlayerCamera.Instance;
+            if (cam == null)
+                return;
+            var cstate = cam.State;
+            if (cstate == null || cstate.Id == TESCameraStates.FirstPerson)
+            {
+                this.SetEnabled(false, true);
+                return;
+            }
+
             if(debug_msg2)
             {
                 debug_msg2 = false;
