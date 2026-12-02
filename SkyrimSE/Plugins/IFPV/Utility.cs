@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -8,6 +8,13 @@ namespace IFPV
 {
     internal static class Utility
     {
+        // 1.7 PDB: ThirdPersonState.freeRotationEnabled is at 0xDC.
+        private const int FreeRotationEnabledOffset = 0xDC;
+        // 1.7 PDB: BSDismemberSkinInstance numPartitions/partitions are at
+        // 0x88/0x90.
+        private const int SkinPartitionCountOffset = 0x88;
+        private const int SkinPartitionPointerOffset = 0x90;
+
         internal static double RadToDeg(double rad)
         {
             return rad * (180.0 / Math.PI);
@@ -59,16 +66,16 @@ namespace IFPV
 
         internal static bool IsFreeRotationEnabled(NetScriptFramework.SkyrimSE.ThirdPersonState third)
         {
-            // 1.7 PDB: ThirdPersonState.freeRotationEnabled is at 0xDC.
-            return NetScriptFramework.Memory.ReadUInt8(third.Address + 0xDC) != 0;
+            return NetScriptFramework.Memory.ReadUInt8(
+                third.Address + FreeRotationEnabledOffset) != 0;
         }
 
         internal static void GetSkinPartitionData(NetScriptFramework.SkyrimSE.BSDismemberSkinInstance skin, out int count, out IntPtr partitions)
         {
-            // 1.7 PDB: BSDismemberSkinInstance.numPartitions is at 0x88 and
-            // partitions is at 0x90.
-            count = NetScriptFramework.Memory.ReadInt32(skin.Address + 0x88);
-            partitions = NetScriptFramework.Memory.ReadPointer(skin.Address + 0x90);
+            count = NetScriptFramework.Memory.ReadInt32(
+                skin.Address + SkinPartitionCountOffset);
+            partitions = NetScriptFramework.Memory.ReadPointer(
+                skin.Address + SkinPartitionPointerOffset);
         }
 
         internal static void ModNiAVFlags(NetScriptFramework.SkyrimSE.NiAVObject obj, uint flags, bool add)

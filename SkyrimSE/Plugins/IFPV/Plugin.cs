@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -10,6 +10,9 @@ namespace IFPV
 {
     public sealed class IFPVPlugin : Plugin
     {
+        // 1.7 PDB: Actor/Character has an unnamed uint32 at 0x1E8.
+        private const int PlayerField1E8 = 0x1E8;
+
         public override string Key
         {
             get
@@ -468,7 +471,9 @@ namespace IFPV
                 this.InstallHook("replace zoom", 49970, modern ? 0x23E : 0x22F, 7, "48 8B 8B E8 01 00 00", ctx =>
                 {
                     IntPtr cptr = Memory.ReadPointer(ctx.AX);
-                    IntPtr dptr = Memory.ReadPointer(ctx.BX + 0x1E8);
+                    // The legacy field was also unnamed; RBX is the player
+                    // object, not the camera state.
+                    IntPtr dptr = Memory.ReadPointer(ctx.BX + PlayerField1E8);
                     var third = MemoryObject.FromAddress<ThirdPersonState>(ctx.DI);
 
                     if (this.CameraMain != null && this.CameraMain.IsInitialized && third != null)

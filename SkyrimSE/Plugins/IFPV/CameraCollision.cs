@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -10,6 +10,10 @@ namespace IFPV
 {
     internal static class CameraCollision
     {
+        // 1.7 PDB: hkpTypedBroadPhaseHandle.collisionFilterInfo inside the
+        // hkpCollidable returned by the raycast.
+        private const int HavokCollisionFilterOffset = 0x2C;
+
         internal static bool Apply(CameraUpdate update, NiTransform transform, NiPoint3 result)
         {
             init();
@@ -135,7 +139,9 @@ namespace IFPV
             var havokObj = r.HavokObject;
             if (havokObj != IntPtr.Zero)
             {
-                uint flags = Memory.ReadUInt32(havokObj + 0x2C) & 0x7F;
+                // The raycast result exposes the Havok object as hkBaseObject,
+                // so the concrete collidable layout has to be read directly.
+                uint flags = Memory.ReadUInt32(havokObj + HavokCollisionFilterOffset) & 0x7F;
                 ulong mask = (ulong)1 << (int)flags;
                 if ((RaycastMask & mask) == 0)
                     return false;

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -10,6 +10,10 @@ namespace IFPV
 {
     internal sealed class CameraMain
     {
+        // 1.5.97 hkbTwistModifier layout; the 1.7 PDB has no such type.
+        private const int TwistNameOffset = 0x38;
+        private const int TwistValueOffset = 0x64;
+
         internal CameraMain(IFPVPlugin plugin)
         {
             if (plugin == null)
@@ -875,7 +879,10 @@ namespace IFPV
             if (!this.IsEnabled || !this.WasUsingFirstPersonArms)
                 return;
 
-            var namePtr = Memory.ReadPointer(twistModifier + 0x38);
+            // 1.5.97 hkbTwistModifier layout. The 1.7 PDB does not contain a
+            // named hkbTwistModifier type, so these two fields remain a
+            // runtime-validated legacy layout used only by this optional path.
+            var namePtr = Memory.ReadPointer(twistModifier + TwistNameOffset);
             if (namePtr == IntPtr.Zero)
                 return;
 
@@ -888,7 +895,7 @@ namespace IFPV
                 case 0x70536C6175746952: // RitualSp -> RitualSpellSpineTwistModifier + RitualSpell_AimedConcentrationLoop + RitualSpell_AimedConLoop_MG
                 case 0x69705374756F6853: // ShoutSpi -> ShoutSpineTwistModifier
                     {
-                        Memory.WriteInt16(twistModifier + 0x64, -1);
+                        Memory.WriteInt16(twistModifier + TwistValueOffset, -1);
                     }
                     break;
 
