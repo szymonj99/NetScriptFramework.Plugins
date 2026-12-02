@@ -379,30 +379,26 @@ namespace IFPV
             {
                 var g = (BSGeometry)current;
                 var skin = g.Skin.Value;
-                if(skin != null && skin is BSDismemberSkinInstance)
+                if(skin is BSDismemberSkinInstance dismemberSkin)
                 {
-                    int count = Memory.ReadInt32(skin.Address + 0x88);
-                    if(count > 0)
+                    Utility.GetSkinPartitionData(dismemberSkin, out int count, out IntPtr pbuf);
+                    if(count > 0 && pbuf != IntPtr.Zero)
                     {
-                        var pbuf = Memory.ReadPointer(skin.Address + 0x90);
-                        if(pbuf != IntPtr.Zero)
+                        bool isHelm = false;
+                        for(int i = 0; i < count; i++)
                         {
-                            bool isHelm = false;
-                            for(int i = 0; i < count; i++)
+                            int m = (int)Memory.ReadUInt16(pbuf + (4 * i + 2));
+                            if(this.NotHelmetBipedMask[m])
                             {
-                                int m = (int)Memory.ReadUInt16(pbuf + (4 * i + 2));
-                                if(this.NotHelmetBipedMask[m])
-                                {
-                                    isHelm = false;
-                                    break;
-                                }
-                                else if (this.IsHelmetBipedMask[m])
-                                    isHelm = true;
+                                isHelm = false;
+                                break;
                             }
-
-                            if (isHelm)
-                                ls.Add(current);
+                            else if (this.IsHelmetBipedMask[m])
+                                isHelm = true;
                         }
+
+                        if (isHelm)
+                            ls.Add(current);
                     }
                 }
             }

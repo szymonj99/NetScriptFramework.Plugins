@@ -806,7 +806,8 @@ namespace IFPV
                 this.SetWantState(WantStates.EnabledFromTogglePOV);
             }
 
-            this.FixSensitivityMode = this.IsEnabled && update.GameCameraState.Id == TESCameraStates.ThirdPerson2 && Memory.ReadUInt8(update.GameCameraState.Address + 0xDC) != 0;
+            this.FixSensitivityMode = this.IsEnabled && update.GameCameraState.Id == TESCameraStates.ThirdPerson2
+                && update.GameCameraState is ThirdPersonState thirdState && Utility.IsFreeRotationEnabled(thirdState);
         }
 
         private bool FixSensitivityMode = false;

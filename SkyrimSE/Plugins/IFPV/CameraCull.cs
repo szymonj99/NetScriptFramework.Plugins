@@ -239,7 +239,7 @@ namespace IFPV
 
         private bool IsEnabled(NiAVObject obj)
         {
-            uint fl = Memory.ReadUInt32(obj.Address + 0xF4);
+            uint fl = (uint)obj.NiAVFlags;
             bool hadEnabled = (fl & 1) == 0;
             return hadEnabled;
         }
@@ -249,7 +249,7 @@ namespace IFPV
             if (obj.Parent == null)
                 return;
             
-            uint fl = Memory.ReadUInt32(obj.Address + 0xF4);
+            uint fl = (uint)obj.NiAVFlags;
             bool hadEnabled = (fl & 1) == 0;
             if (hadEnabled == enabled)
                 return;
@@ -259,7 +259,7 @@ namespace IFPV
             else
                 fl |= 1;
 
-            Memory.WriteUInt32(obj.Address + 0xF4, fl);
+            obj.NiAVFlags = (NiAVObjectFlags)fl;
         }
         
         private void SetScale(NiAVObject obj, float scale, bool cull)

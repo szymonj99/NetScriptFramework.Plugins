@@ -47,12 +47,28 @@ namespace IFPV
 
         internal static uint GetNiAVFlags(NetScriptFramework.SkyrimSE.NiAVObject obj)
         {
-            return NetScriptFramework.Memory.ReadUInt32(obj.Address + 0xF4);
+            // 1.7 PDB: NiAVObject.flags is at 0xF4; the generated NiAVFlags
+            // property exposes the same field.
+            return (uint)obj.NiAVFlags;
         }
 
         internal static void SetNiAVFlags(NetScriptFramework.SkyrimSE.NiAVObject obj, uint flags)
         {
-            NetScriptFramework.Memory.WriteUInt32(obj.Address + 0xF4, flags);
+            obj.NiAVFlags = (NetScriptFramework.SkyrimSE.NiAVObjectFlags)flags;
+        }
+
+        internal static bool IsFreeRotationEnabled(NetScriptFramework.SkyrimSE.ThirdPersonState third)
+        {
+            // 1.7 PDB: ThirdPersonState.freeRotationEnabled is at 0xDC.
+            return NetScriptFramework.Memory.ReadUInt8(third.Address + 0xDC) != 0;
+        }
+
+        internal static void GetSkinPartitionData(NetScriptFramework.SkyrimSE.BSDismemberSkinInstance skin, out int count, out IntPtr partitions)
+        {
+            // 1.7 PDB: BSDismemberSkinInstance.numPartitions is at 0x88 and
+            // partitions is at 0x90.
+            count = NetScriptFramework.Memory.ReadInt32(skin.Address + 0x88);
+            partitions = NetScriptFramework.Memory.ReadPointer(skin.Address + 0x90);
         }
 
         internal static void ModNiAVFlags(NetScriptFramework.SkyrimSE.NiAVObject obj, uint flags, bool add)

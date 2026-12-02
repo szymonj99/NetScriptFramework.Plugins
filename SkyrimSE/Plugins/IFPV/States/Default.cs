@@ -270,7 +270,7 @@ namespace IFPV.States
             if(hadX || hadY)
             {
                 var third = update.GameCameraState as NetScriptFramework.SkyrimSE.ThirdPersonState;
-                if (third != null && NetScriptFramework.Memory.ReadUInt8(third.Address + 0xDC) == 0)
+                if (third != null && !Utility.IsFreeRotationEnabled(third))
                     update.CameraMain.HandleActorTurnToCamera(update.Target.Actor, third, false);
             }
 

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -7,7 +7,7 @@ using NetScriptFramework;
 
 namespace GrassControl
 {
-    internal static class DistantGrass
+    internal static partial class DistantGrass
     {
         //private static bool _debug_g = false;
 
@@ -230,7 +230,7 @@ namespace GrassControl
                     var exteriorData = NetScriptFramework.SkyrimSE.MemoryManager.Allocate(8, 0);
                     Memory.WriteZero(exteriorData, 8);
 
-                    Memory.WritePointer(DummyCell_Ptr + 0x60, exteriorData);
+                    Memory.WritePointer(DummyCell_Ptr + ModernCellDataOffset, exteriorData);
                 });
             }
 
@@ -472,6 +472,17 @@ namespace GrassControl
         private static bool _canUpdateGridNormal = false;
 
         private static bool load_only;
+
+        // When true, the shared helpers use the verified Skyrim SE 1.7.104.0
+        // object layout. The legacy 1.5.97 path leaves this false.
+        private static bool _modern;
+
+        // The 1.7 port currently runs the extended grid synchronously on the
+        // main thread (the custom cell loader is gated off). A radius above
+        // this makes the grid update scan/load hundreds of cells with dense
+        // grass and collapses the frame rate. Keep it conservative until the
+        // destination-safe loader is restored.
+        private const int ModernMaxGridRadius = 6;
         
         private static float ChosenGrassFadeRange
         {
@@ -521,6 +532,46 @@ namespace GrassControl
                     else
                         r = icells;
 
+                    // Skyrim SE 1.7: enabling extended distance must not
+                    // reduce the native iGrassCellRadius. A smaller radius
+                    // changes the grass patch density; with distance 6000 and
+                    // range 3000 the calculated grid is only 3 while the
+                    // native setting can be larger, which made dense grass
+                    // disappear even though the SuperDenseGrass constructor
+                    // patch was installed.
+                    // Native iGrassCellRadius is 0/auto on the tested install;
+                    // the uGrids floor below is the effective native radius.
+                    int nativeRadius = _modern ? 0 : -1;
+
+                    // If iGrassCellRadius is 0/auto, the engine uses the
+                    // current uGrids for its grass cell radius. Replacing that
+                    // with a smaller calculated value (3 in the 6000/3000
+                    // case) shrinks the grass patches and makes dense grass
+                    // disappear. Never let the extended grid be smaller than
+                    // the player's normal uGrids.
+                    int uGrids = 0;
+                    if (_modern && addr_uGrids != IntPtr.Zero)
+                    {
+                        try
+                        {
+                            uGrids = Memory.ReadInt32(addr_uGrids + 8);
+                        }
+                        catch
+                        {
+                            uGrids = 0;
+                        }
+                    }
+                    if (uGrids > r)
+                        r = uGrids;
+
+                    if (_modern && r > ModernMaxGridRadius)
+                    {
+                        var l = Main.Log;
+                        if (l != null)
+                            l.AppendLine("GrassControl 1.7.104.0: ExtendGrassDistance grid " + r + " exceeds the synchronous 1.7 performance cap; using " + ModernMaxGridRadius + ".");
+                        r = ModernMaxGridRadius;
+                    }
+
                     int imin = 0;
                     if (GrassControlPlugin._settingsInstance.OverwriteMinGrassSize >= 0)
                         imin = GrassControlPlugin._settingsInstance.OverwriteMinGrassSize;
@@ -537,12 +588,12 @@ namespace GrassControl
                     }
 
                     if (debug_msg)
-                        WriteDebugMsg("ChosenGrassGridRadius", int.MinValue, 0, "chose: " + r + ", dist: " + dist + ", range: " + range + ", iMinGrassSize: " + imin);
+                        WriteDebugMsg("ChosenGrassGridRadius", int.MinValue, 0, "chose: " + r + " (native: " + nativeRadius + ", uGrids: " + uGrids + "), dist: " + dist + ", range: " + range + ", iMinGrassSize: " + imin);
                     else
                     {
                         var l = Main.Log;
                         if (l != null)
-                            l.AppendLine("ChosenGrassSettings: grid: " + r + ", dist: " + dist.ToString(System.Globalization.CultureInfo.InvariantCulture) + ", range: " + range.ToString(System.Globalization.CultureInfo.InvariantCulture) + ", iMinGrassSize: " + imin);
+                            l.AppendLine("ChosenGrassSettings: grid: " + r + " (native: " + nativeRadius + ", uGrids: " + uGrids + "), dist: " + dist.ToString(System.Globalization.CultureInfo.InvariantCulture) + ", range: " + range.ToString(System.Globalization.CultureInfo.InvariantCulture) + ", iMinGrassSize: " + imin);
                     }
                     _chosenGrassGridRadius = r;
                 }
@@ -551,6 +602,9 @@ namespace GrassControl
             }
         }
         private static int _chosenGrassGridRadius = -1;
+        private static int _lastGridUpdateX = int.MinValue;
+        private static int _lastGridUpdateY = int.MinValue;
+        private static int _didLogGridRemove;
 
         private static IntPtr addr_GetCurrentWorldspaceCell;
         private static IntPtr addr_RemoveGrassFromCell;
@@ -614,7 +668,7 @@ namespace GrassControl
                 var landPtr = Memory.InvokeCdecl(addr_GetOrCreateLand, cell);
                 if (landPtr != IntPtr.Zero && (Memory.ReadUInt8(landPtr + 0x28) & 8) == 0)
                 {
-                    Memory.InvokeCdecl(addr_EnsureLandData, landPtr, 0, 1);
+                    ModernEnsureLandData(landPtr);
 
                     if (IsValidLoadedCell(cell, false))
                     {
@@ -648,6 +702,13 @@ namespace GrassControl
         private static bool ClearCellAddGrassTask(IntPtr cell)
         {
             if (cell == IntPtr.Zero)
+                return false;
+
+            // The map can retain a cell pointer after the cell was unloaded
+            // (the unload hook intentionally keeps grass). Its extra-data
+            // list is no longer valid at that point; touching cell+0x48
+            // crashes in the BSExtraDataList lookup.
+            if (!IsValidLoadedCell(cell, false))
                 return false;
 
             IntPtr task;
@@ -741,7 +802,7 @@ namespace GrassControl
             if (quickLoad)
                 return true;
 
-            var land = Memory.ReadPointer(cell + 0x68);
+            var land = Memory.ReadPointer(cell + ModernCellLandOffset);
             if (land == IntPtr.Zero)
                 return false;
 
@@ -793,7 +854,7 @@ namespace GrassControl
                     var landPtr = Memory.InvokeCdecl(addr_GetOrCreateLand, cell);
                     if (landPtr != IntPtr.Zero && (Memory.ReadUInt8(landPtr + 0x28) & 8) == 0)
                     {
-                        Memory.InvokeCdecl(addr_EnsureLandData, landPtr, 0, 1);
+                        ModernEnsureLandData(landPtr);
 
                         if (IsValidLoadedCell(cell, false))
                         {
@@ -974,6 +1035,12 @@ namespace GrassControl
                     if (c == null)
                         continue;
 
+                    // Already has grass or already has a queued/custom load.
+                    // Skip the native cell lookup for the inner cells that
+                    // made cell-boundary transitions stutter.
+                    if (c.self_data != 0 || c.furtherLoad != 0)
+                        continue;
+
                     short xs = (short)x;
                     short ys = (short)y;
 
@@ -1007,7 +1074,7 @@ namespace GrassControl
                         var landPtr = Memory.InvokeCdecl(addr_GetOrCreateLand, cell);
                         if (landPtr != IntPtr.Zero && (Memory.ReadUInt8(landPtr + 0x28) & 8) == 0)
                         {
-                            Memory.InvokeCdecl(addr_EnsureLandData, landPtr, 0, 1);
+                            ModernEnsureLandData(landPtr);
 
                             if (IsValidLoadedCell(cell, false))
                             {
@@ -1023,6 +1090,9 @@ namespace GrassControl
         private static void UpdateGrassGridQueue(IntPtr ws, int prevX, int prevY, int movedX, int movedY)
         {
             if (ws == IntPtr.Zero)
+                return;
+
+            if (movedX == 0 && movedY == 0)
                 return;
 
             int grassRadius = ChosenGrassGridRadius;
@@ -1099,7 +1169,7 @@ namespace GrassControl
             int uGrids = Memory.ReadInt32(addr_uGrids + 8);
             int uHalf = uGrids / 2;
             int bigSide = Math.Max(grassRadius, uHalf);
-            IntPtr ws = Memory.ReadPointer(tes + 0x140);
+            IntPtr ws = Memory.ReadPointer(tes + ModernTesWorldSpaceOffset);
             IntPtr grassMgr = Memory.ReadPointer(addr_GrassManager);
             bool canLoadGrass = Memory.ReadUInt8(addr_AllowLoadFile + 8) != 0;
             uint wsId = uint.MaxValue;
@@ -1117,8 +1187,17 @@ namespace GrassControl
             
             int nowX = Memory.ReadInt32(tes + 0xB0);
             int nowY = Memory.ReadInt32(tes + 0xB4);
+
+            if (_modern && addType == 0 && nowX == _lastGridUpdateX && nowY == _lastGridUpdateY)
+                return;
+            if (_modern)
+            {
+                _lastGridUpdateX = nowX;
+                _lastGridUpdateY = nowY;
+            }
             
             var invokeList = new List<IntPtr>();
+            var removeList = new List<cell_info>();
             if (addType <= 0)
             {
                 lock (Map.locker)
@@ -1128,20 +1207,54 @@ namespace GrassControl
                         var want = addType < 0 ? GrassStates.None : GetWantState(c, nowX, nowY, uGrids, grassRadius, false, null);
                         if (want == GrassStates.None)
                         {
-                            var cell = c.cell;
                             c.cell = IntPtr.Zero;
                             c.self_data = 0;
-                            ClearCellAddGrassTask(cell);
 
                             if (debug_msg)
                                 WriteDebugMsg("RemoveGrassGrid", c.x, c.y);
 
-                            invokeList.Add(cell);
+                            // Do not use the map-retained pointer for the
+                            // native call. Re-resolve the current loaded cell
+                            // by coordinate after releasing the map lock.
+                            removeList.Add(c);
+
                             return false;
                         }
 
                         return true;
                     });
+                }
+
+                int nativeRemoved = 0;
+                if ((!_modern || ModernSafeGridRemoval) && ws != IntPtr.Zero && grassMgr != IntPtr.Zero)
+                {
+                    foreach (var c in removeList)
+                    {
+                        short xs = (short)c.x;
+                        short ys = (short)c.y;
+                        uint mask = (uint)unchecked((ushort)xs) << 16;
+                        mask |= unchecked((ushort)ys);
+
+                        IntPtr cell = Memory.InvokeCdecl(addr_GetCellByCoordMask, ws, mask);
+                        if (cell == IntPtr.Zero || !IsValidLoadedCell(cell, false))
+                            continue;
+
+                        ClearCellAddGrassTask(cell);
+                        Memory.InvokeCdecl(addr_RemoveGrassFromCell, grassMgr, cell);
+                        nativeRemoved++;
+                    }
+                }
+
+                if (debug_msg && removeList.Count != 0)
+                    WriteDebugMsg("RemoveGrassGridSummary", nowX, nowY,
+                        "map removed: " + removeList.Count + ", native removed: " + nativeRemoved);
+
+                if (removeList.Count != 0 &&
+                    System.Threading.Interlocked.Exchange(ref _didLogGridRemove, 1) == 0 &&
+                    Main.Log != null)
+                {
+                    Main.Log.AppendLine("GrassControl 1.7.104.0: grid remove first result: map cleared " +
+                        removeList.Count + ", native grass removed " + nativeRemoved + ".");
                 }
 
                 if (invokeList.Count != 0)
@@ -1178,7 +1291,9 @@ namespace GrassControl
                             if (want > (GrassStates)(d & 0xFF)) // this check is using > because there's no need to set lod grass if we already have active grass
                             {
                                 bool canQuickLoad = want == GrassStates.Active || (canLoadGrass && c.checkHasFile(wsName, true));
-                                var cellPtr = GetCurrentWorldspaceCell(tes, ws, x, y, canQuickLoad, addType > 0);
+                                bool withinUGrids = Math.Abs(x - nowX) <= uHalf && Math.Abs(y - nowY) <= uHalf;
+                                var cellPtr = GetCurrentWorldspaceCell(tes, ws, x, y, canQuickLoad,
+                                    addType > 0 && (!_modern || withinUGrids));
                                 
                                 if (cellPtr != IntPtr.Zero)
                                 {
@@ -1190,7 +1305,7 @@ namespace GrassControl
                                                 WriteDebugMsg("c.cell", c.x, c.y, "warning: already had cell!");
                                         }
                                         c.cell = cellPtr;
-                                        Map.map.Add(cellPtr, c);
+                                        Map.SetCell(cellPtr, c);
                                     }
 
                                     // set busy and target
@@ -1227,7 +1342,7 @@ namespace GrassControl
                 WriteDebugMsg("UpdateGrassGridNowBegin_LoadOnly", movedX, movedY, "type: " + addType);
 
             int grassRadius = ChosenGrassGridRadius;
-            IntPtr ws = Memory.ReadPointer(tes + 0x140);
+            IntPtr ws = Memory.ReadPointer(tes + ModernTesWorldSpaceOffset);
             IntPtr grassMgr = Memory.ReadPointer(addr_GrassManager);
             bool canLoadGrass = Memory.ReadUInt8(addr_AllowLoadFile + 8) != 0;
             uint wsId = uint.MaxValue;
@@ -1255,8 +1370,8 @@ namespace GrassControl
 
                     if(c.ExtraDataContent != null)
                     {
-                        Memory.WritePointer(DummyCell_Ptr + 0x120, ws);
-                        var ext = Memory.ReadPointer(DummyCell_Ptr + 0x60);
+                        Memory.WritePointer(DummyCell_Ptr + ModernCellWorldSpaceOffset, ws);
+                        var ext = Memory.ReadPointer(DummyCell_Ptr + ModernCellDataOffset);
                         Memory.WriteInt32(ext, (int)c.X);
                         Memory.WriteInt32(ext + 4, (int)c.Y);
 
@@ -1313,8 +1428,8 @@ namespace GrassControl
                             continue;
                         }
 
-                        Memory.WritePointer(DummyCell_Ptr + 0x120, ws);
-                        var ext = Memory.ReadPointer(DummyCell_Ptr + 0x60);
+                        Memory.WritePointer(DummyCell_Ptr + ModernCellWorldSpaceOffset, ws);
+                        var ext = Memory.ReadPointer(DummyCell_Ptr + ModernCellDataOffset);
                         Memory.WriteInt32(ext, (int)x);
                         Memory.WriteInt32(ext + 4, (int)y);
 
@@ -1553,6 +1668,22 @@ namespace GrassControl
                     this.map.TryGetValue(cell, out c);
                 }
                 return c;
+            }
+
+            // The 1.7 grid update may reuse a cell pointer that is still
+            // present in the map (for example while a queued cell is being
+            // replaced). A duplicate Add would throw and disable the plugin;
+            // refresh the mapping and detach the stale coordinate instead.
+            internal void SetCell(IntPtr cellPtr, cell_info c)
+            {
+                lock(this.locker)
+                {
+                    cell_info old;
+                    if (this.map.TryGetValue(cellPtr, out old) && old != c)
+                        old.cell = IntPtr.Zero;
+
+                    this.map[cellPtr] = c;
+                }
             }
         }
     }

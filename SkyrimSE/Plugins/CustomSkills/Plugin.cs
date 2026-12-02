@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -313,7 +313,6 @@ namespace CustomSkills
         private IntPtr addr_IsBeastMode;
         private IntPtr addr_GetActorValueInfo;
         private IntPtr addr_FadeFn;
-        private IntPtr addr_LastChosenMenuIndex;
         private IntPtr addr_RequirementBegin;
         private IntPtr addr_GetActorValueName;
         private IntPtr addr_GetComparisonValue;
@@ -333,7 +332,6 @@ namespace CustomSkills
             this.addr_IsBeastMode = NetScriptFramework.Main.GameInfo.GetAddressOf(519908);
             this.addr_GetActorValueInfo = NetScriptFramework.Main.GameInfo.GetAddressOf(26569);
             this.addr_FadeFn = NetScriptFramework.Main.GameInfo.GetAddressOf(51909);
-            this.addr_LastChosenMenuIndex = NetScriptFramework.Main.GameInfo.GetAddressOf(510254);
             this.addr_RequirementBegin = NetScriptFramework.Main.GameInfo.GetAddressOf(507152);
             this.addr_GetActorValueName = NetScriptFramework.Main.GameInfo.GetAddressOf(26561);
             this.addr_GetComparisonValue = NetScriptFramework.Main.GameInfo.GetAddressOf(29088);

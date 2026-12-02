@@ -34,7 +34,7 @@ namespace IFPV.States
             if (plr == null)
                 return false;
 
-            uint refHandle = Memory.ReadUInt32(plr.Address + 0x8C8);
+            uint refHandle = plr.GrabbedObjectRefHandle;
             if (refHandle == 0)
                 return false;
 

@@ -635,6 +635,13 @@ namespace GrassControl
 
         internal string GenerateProgressKey(string key, string wsName, int x = int.MinValue, int y = int.MinValue)
         {
+            return FormatProgressKey(key, wsName, x, y);
+        }
+
+        // Shared with the 1.7 pregeneration observer so resumed progress keys
+        // stay byte-identical to the legacy ones. Behavior is unchanged.
+        internal static string FormatProgressKey(string key, string wsName, int x = int.MinValue, int y = int.MinValue)
+        {
             var bld = new StringBuilder(64);
             if (!string.IsNullOrEmpty(key))
                 bld.Append(key);

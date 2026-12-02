@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -545,10 +545,11 @@ namespace GrassControl
             if (NetScriptFramework.Main.Log != null)
             {
                 if (this.Settings.ExtendGrassDistance)
-                    NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: ExtendGrassDistance is not available and was skipped.");
-                if (this.Settings.UseGrassCache &&
-                    (System.IO.File.Exists("PrecacheGrass.txt") || System.IO.File.Exists("PrecacheGrass.txt.txt")))
-                    NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: pregeneration was not started; it is not yet available.");
+                {
+                    if (!DistantGrass.TryInitialize_1_7_104(this.Settings) &&
+                        NetScriptFramework.Main.Log != null)
+                        NetScriptFramework.Main.Log.AppendLine("GrassControl 1.7.104.0: ExtendGrassDistance preflight did not install; no hooks were written.");
+                }
             }
             if (this.Settings.SuperDenseGrass)
             {
@@ -577,6 +578,17 @@ namespace GrassControl
                 this.InitializeFadeOverrides_1_7_104();
 
             bool cacheReady = this.Settings.UseGrassCache && GidFileCache.FixFileFormat_1_7_104();
+
+            // PREGENERATION INTEGRATION POINT (1.7.104.0).
+            // TryStart performs a read-only preflight. It returns false while
+            // Pregeneration_1_7_104.LifecycleVerified is false and logs every
+            // missing lifecycle contract; it installs no native hooks and
+            // touches no cache or progress files. Do not bypass the preflight
+            // or move this call before the UseGrassCache cache setup.
+            if (this.Settings.UseGrassCache &&
+                (System.IO.File.Exists("PrecacheGrass.txt") || System.IO.File.Exists("PrecacheGrass.txt.txt")))
+                Pregeneration_1_7_104.TryStart(this.Settings, cacheReady);
+
             if (this.Settings.OnlyLoadFromCache)
             {
                 if (cacheReady)
